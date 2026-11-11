@@ -1,7 +1,8 @@
 from opendbc.can.packer import CANPacker
 from opendbc.car import Bus
-from opendbc.car.lateral import apply_driver_steer_torque_limits
+from opendbc.car.lateral import apply_driver_steer_torque_limits, apply_std_steer_angle_limits
 from opendbc.car.interfaces import CarControllerBase
+from opendbc.car.mg import mgcanfd
 from opendbc.car.mg.mgcan import create_lka_steering
 from opendbc.car.mg.values import CarControllerParams, MgFlags
 
@@ -12,10 +13,11 @@ class CarController(CarControllerBase):
     self.packer = CANPacker(dbc_names[Bus.pt])
 
     self.apply_torque_last = 0
+    self.apply_angle_last = 0
 
   def update(self, CC, CS, now_nanos):
     if self.CP.flags & MgFlags.CANFD:
-      return self.update_canfd(CC)
+      return self.update_canfd(CC, CS)
 
     actuators = CC.actuators
     can_sends = []
@@ -38,7 +40,20 @@ class CarController(CarControllerBase):
     self.frame += 1
     return new_actuators, can_sends
 
-  def update_canfd(self, CC):
-    # dashcam mode, nothing is sent
+  def update_canfd(self, CC, CS):
+    actuators = CC.actuators
+    can_sends = []
+
+    # steering command
+    self.apply_angle_last = apply_std_steer_angle_limits(actuators.steeringAngleDeg, self.apply_angle_last, CS.out.vEgoRaw,
+                                                         CS.out.steeringAngleDeg, CC.latActive, CarControllerParams.ANGLE_LIMITS)
+    can_sends.append(mgcanfd.create_lka_cmd(self.packer, self.frame, self.apply_angle_last, CC.latActive))
+
+    for lka_state in CS.lka_state:
+      can_sends.append(mgcanfd.create_lka_state(self.packer, lka_state))
+
+    new_actuators = actuators.as_builder()
+    new_actuators.steeringAngleDeg = self.apply_angle_last
+
     self.frame += 1
-    return CC.actuators.as_builder(), []
+    return new_actuators, can_sends

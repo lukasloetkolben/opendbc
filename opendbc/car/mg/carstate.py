@@ -23,6 +23,10 @@ GEAR_MAP_CANFD = {
 
 
 class CarState(CarStateBase):
+  def __init__(self, CP):
+    super().__init__(CP)
+    self.lka_state: list[dict] = []
+
   def update(self, can_parsers) -> structs.CarState:
     if self.CP.flags & MgFlags.CANFD:
       return self.update_canfd(can_parsers)
@@ -110,6 +114,10 @@ class CarState(CarStateBase):
     ret.cruiseState.available = acc_cmd["AccSysSts"] != 0
     ret.cruiseState.speed = acc_cmd["AccSetSpeed"] * CV.KPH_TO_MS
 
+    # This message is forwarded to hide the stock hands on wheel warning, make sure we forward all of them
+    lka_state_msgs = cp_cam.vl_all["LKA_STATE"]
+    self.lka_state = [dict(zip(lka_state_msgs, vals, strict=True)) for vals in zip(*lka_state_msgs.values(), strict=True)]
+
     # Gear
     ret.gearShifter = GEAR_MAP_CANFD.get(int(cp.vl["GEAR"]["ShftLvrPos"]), GearShifter.unknown)
 
@@ -130,7 +138,8 @@ class CarState(CarStateBase):
 
   @staticmethod
   def get_can_parsers(CP):
+    cam_messages = [("LKA_STATE", 50)] if CP.flags & MgFlags.CANFD else []
     return {
       Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], [], 0),
-      Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], [], 2),
+      Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], cam_messages, 2),
     }

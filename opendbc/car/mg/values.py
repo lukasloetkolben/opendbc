@@ -4,6 +4,7 @@ from enum import IntFlag
 from opendbc.car import Bus, CarSpecs, DbcDict, PlatformConfig, Platforms
 from opendbc.car.docs_definitions import CarHarness, CarDocs, CarParts
 from opendbc.car.fw_query_definitions import FwQueryConfig, Request, StdQueries
+from opendbc.car.lateral import AngleSteeringLimits
 
 
 class MgFlags(IntFlag):
@@ -53,7 +54,14 @@ class CarControllerParams:
   STEER_DRIVER_FACTOR = 100
 
   # CAN FD
+  ANGLE_LIMITS = AngleSteeringLimits(
+    90,  # deg
+    ([0., 5., 25.], [2.5, 1.5, 0.4]),
+    ([0., 5., 25.], [5.0, 2.0, 0.8]),
+  )
+  LKA_TORQUE_LIMIT = 200  # EPS torque limit while steering
   STEER_THRESHOLD = 10  # DriverTorque counts
+
   GAS_PRESSED_THRESHOLD = 5.0  # %, light pressure only reduces the one-pedal regen
 
   def __init__(self, CP):

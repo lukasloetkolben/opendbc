@@ -555,3 +555,10 @@ class TestCanChecksums(unittest.TestCase):
       b'\x9b\x3e\x2b\x10\x00\x00\x22\x81',
       b'\x72\x3f\x2b\x10\x00\x00\x22\x81',
     ])
+
+  def test_mg_canfd_checksum(self):
+    self.verify_checksum("mg_canfd", "ACC_CMD", 0x16E, [
+      bytes.fromhex("02340508304000b56fffffff0234090879306a0fffffffff0234110832000c000000000002342208e5f0ffffffffd6ad"),
+      bytes.fromhex("023405086d4100b56fffffff0234090824316a0fffffffff0234110832000c000000000002342208b8f1ffffffffd6ad"),
+      bytes.fromhex("023405086d4a00b5efffffff02340908113a6a0fffffffff0234110832000c0000000000023422088dfaffffffffd6ad"),
+    ], counter_field="ROLLING_COUNTER")

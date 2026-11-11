@@ -2,6 +2,7 @@ from opendbc.car import get_safety_config, structs
 from opendbc.car.interfaces import CarInterfaceBase
 from opendbc.car.mg.carcontroller import CarController
 from opendbc.car.mg.carstate import CarState
+from opendbc.car.mg.values import MgFlags
 
 
 class CarInterface(CarInterfaceBase):
@@ -13,7 +14,10 @@ class CarInterface(CarInterfaceBase):
     ret.brand = "mg"
     ret.dashcamOnly = True
 
-    ret.safetyConfigs = [get_safety_config(structs.CarParams.SafetyModel.mg)]
+    if ret.flags & MgFlags.CANFD:
+      ret.safetyConfigs = [get_safety_config(structs.CarParams.SafetyModel.noOutput)]
+    else:
+      ret.safetyConfigs = [get_safety_config(structs.CarParams.SafetyModel.mg)]
 
     ret.steerActuatorDelay = 0.3
     CarInterfaceBase.configure_torque_tune(candidate, ret.lateralTuning)

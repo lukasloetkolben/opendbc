@@ -1,7 +1,7 @@
 from opendbc.can.parser import CANParser
 from opendbc.car import Bus, structs
 from opendbc.car.interfaces import CarStateBase
-from opendbc.car.mg.values import DBC
+from opendbc.car.mg.values import DBC, MgFlags, CarControllerParams
 from opendbc.car.common.conversions import Conversions as CV
 
 GearShifter = structs.CarState.GearShifter
@@ -14,9 +14,19 @@ GEAR_MAP = {
   **{i: GearShifter.drive for i in range(1, 9)},
 }
 
+GEAR_MAP_CANFD = {
+  1: GearShifter.park,
+  2: GearShifter.reverse,
+  3: GearShifter.neutral,
+  4: GearShifter.drive,
+}
+
 
 class CarState(CarStateBase):
   def update(self, can_parsers) -> structs.CarState:
+    if self.CP.flags & MgFlags.CANFD:
+      return self.update_canfd(can_parsers)
+
     cp = can_parsers[Bus.pt]
     cp_cam = can_parsers[Bus.cam]
     ret = structs.CarState()
@@ -64,6 +74,57 @@ class CarState(CarStateBase):
 
     # Seatbelt
     ret.seatbeltUnlatched = cp.vl["GW_HSC2_SDM_FrP00"]["DrvrSbltAtcHSC2"] != 1
+
+    return ret
+
+  def update_canfd(self, can_parsers) -> structs.CarState:
+    cp = can_parsers[Bus.pt]
+    cp_cam = can_parsers[Bus.cam]
+    ret = structs.CarState()
+
+    # Vehicle speed
+    ret.vEgoRaw = cp.vl["ESP_SPEED"]["VehSpdAvg"] * CV.KPH_TO_MS
+    ret.vEgo, ret.aEgo = self.update_speed_kf(ret.vEgoRaw)
+    ret.vEgoCluster = cp.vl["CLUSTER_SPEED"]["VehSpdDisplay"] * CV.KPH_TO_MS
+    # ESP_SPEED.Standstill is also set while creeping
+    ret.standstill = cp.vl["ESP_SPEED"]["VehSpdAvg"] < 0.1
+    ret.yawRate = cp.vl["ESP_ACCEL"]["YawRate"] * CV.DEG_TO_RAD
+
+    # Gas pedal
+    ret.gasPressed = cp.vl["GAS_PEDAL"]["GasPdlPos"] > CarControllerParams.GAS_PRESSED_THRESHOLD
+
+    # Brake pedal
+    ret.brakePressed = cp.vl["GAS_PEDAL"]["BrkPdlSw"] == 1
+
+    # Steering wheel
+    ret.steeringAngleDeg = cp.vl["STEER_ANGLE"]["StrgWhlAng"]
+    ret.steeringRateDeg = cp.vl["STEER_ANGLE"]["StrgWhlAngRate"]
+    ret.steeringTorque = cp.vl["TURN_SIGNALS"]["DriverTorque"]
+    ret.steeringPressed = self.update_steering_pressed(abs(ret.steeringTorque) > CarControllerParams.STEER_THRESHOLD, 5)
+    # TODO: find the steering fault signal
+
+    # Cruise state
+    acc_cmd = cp_cam.vl["ACC_CMD"]
+    ret.accFaulted = acc_cmd["AccFault"] == 1
+    ret.cruiseState.enabled = acc_cmd["AccSysSts"] in (2, 3, 4, 5, 6)  # Active, Override, Brake Only, Standstill Active/Wait
+    ret.cruiseState.available = acc_cmd["AccSysSts"] != 0
+    ret.cruiseState.speed = acc_cmd["AccSetSpeed"] * CV.KPH_TO_MS
+
+    # Gear
+    ret.gearShifter = GEAR_MAP_CANFD.get(int(cp.vl["GEAR"]["ShftLvrPos"]), GearShifter.unknown)
+
+    # Doors
+    ret.doorOpen = any([cp.vl["DOORS"]["DrvrDoorOpen"],
+                        cp.vl["DOORS"]["FrontPsngDoorOpen"],
+                        cp.vl["DOORS"]["RearLeftDoorOpen"],
+                        cp.vl["DOORS"]["RearRightDoorOpen"]])
+
+    # Blinkers
+    ret.leftBlinker, ret.rightBlinker = self.update_blinker_from_lamp(50, cp.vl["TURN_SIGNALS"]["TurnIndLeft"] == 1,
+                                                                      cp.vl["TURN_SIGNALS"]["TurnIndRight"] == 1)
+
+    # Seatbelt
+    ret.seatbeltUnlatched = cp.vl["ESP_SPEED"]["DrvrSbltUnbuckled"] == 1
 
     return ret
 

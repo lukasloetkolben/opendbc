@@ -1,10 +1,11 @@
 from opendbc.can.parser import CANParser
-from opendbc.car import Bus, structs
+from opendbc.car import Bus, structs, create_button_events
 from opendbc.car.interfaces import CarStateBase
 from opendbc.car.mg.values import DBC, MgFlags, CarControllerParams
 from opendbc.car.common.conversions import Conversions as CV
 
 GearShifter = structs.CarState.GearShifter
+ButtonType = structs.CarState.ButtonEvent.Type
 
 GEAR_MAP = {
   0: GearShifter.unknown,
@@ -21,11 +22,24 @@ GEAR_MAP_CANFD = {
   4: GearShifter.drive,
 }
 
+BUTTONS_DICT = {
+  "BtnUp": ButtonType.accelCruise,
+  "BtnDown": ButtonType.decelCruise,
+  "BtnClick": ButtonType.setCruise,
+  "BtnGapRight": ButtonType.gapAdjustCruise,
+  "BtnGapLeft": ButtonType.gapAdjustCruise,
+}
+
 
 class CarState(CarStateBase):
   def __init__(self, CP):
     super().__init__(CP)
     self.lka_state: list[dict] = []
+    self.cruise_buttons_counters: list[float] = []
+    self.cruise_buttons = dict.fromkeys(BUTTONS_DICT, 0)
+    self.set_button = 0
+    self.brake_hold = False
+    self.enabled = False  # set by the car controller
 
   def update(self, can_parsers) -> structs.CarState:
     if self.CP.flags & MgFlags.CANFD:
@@ -99,6 +113,7 @@ class CarState(CarStateBase):
 
     # Brake pedal
     ret.brakePressed = cp.vl["GAS_PEDAL"]["BrkPdlSw"] == 1
+    self.brake_hold = cp.vl["EHBS_HOLD"]["BrkHoldActive"] == 1
 
     # Steering wheel
     ret.steeringAngleDeg = cp.vl["STEER_ANGLE"]["StrgWhlAng"]
@@ -110,13 +125,19 @@ class CarState(CarStateBase):
     # Cruise state
     acc_cmd = cp_cam.vl["ACC_CMD"]
     ret.accFaulted = acc_cmd["AccFault"] == 1
-    ret.cruiseState.enabled = acc_cmd["AccSysSts"] in (2, 3, 4, 5, 6)  # Active, Override, Brake Only, Standstill Active/Wait
-    ret.cruiseState.available = acc_cmd["AccSysSts"] != 0
-    ret.cruiseState.speed = acc_cmd["AccSetSpeed"] * CV.KPH_TO_MS
+    if self.CP.openpilotLongitudinalControl:
+      # the stock ACC is kept off, openpilot is engaged with the cruise buttons
+      ret.cruiseState.available = True
+      ret.buttonEvents = self.update_cruise_buttons(cp.vl["CRUISE_BUTTONS"])
+      self.cruise_buttons_counters = list(cp.vl_all["CRUISE_BUTTONS"]["ROLLING_COUNTER"])
+    else:
+      ret.cruiseState.enabled = acc_cmd["AccSysSts"] in (2, 3, 4, 5, 6)  # Active, Override, Brake Only, Standstill Active/Wait
+      ret.cruiseState.available = acc_cmd["AccSysSts"] != 0
+      ret.cruiseState.speed = acc_cmd["AccSetSpeed"] * CV.KPH_TO_MS
 
-    # This message is forwarded to hide the stock hands on wheel warning, make sure we forward all of them
-    lka_state_msgs = cp_cam.vl_all["LKA_STATE"]
-    self.lka_state = [dict(zip(lka_state_msgs, vals, strict=True)) for vals in zip(*lka_state_msgs.values(), strict=True)]
+      # This message is forwarded to hide the stock hands on wheel warning, make sure we forward all of them
+      lka_state_msgs = cp_cam.vl_all["LKA_STATE"]
+      self.lka_state = [dict(zip(lka_state_msgs, vals, strict=True)) for vals in zip(*lka_state_msgs.values(), strict=True)]
 
     # Gear
     ret.gearShifter = GEAR_MAP_CANFD.get(int(cp.vl["GEAR"]["ShftLvrPos"]), GearShifter.unknown)
@@ -135,6 +156,27 @@ class CarState(CarStateBase):
     ret.seatbeltUnlatched = cp.vl["ESP_SPEED"]["DrvrSbltUnbuckled"] == 1
 
     return ret
+
+  def update_cruise_buttons(self, msg) -> list[structs.CarState.ButtonEvent]:
+    prev_buttons = self.cruise_buttons
+    self.cruise_buttons = {button: int(msg[button]) for button in BUTTONS_DICT}
+
+    # like the stock ACC, only engage on SET and up
+    if not self.enabled:
+      self.cruise_buttons["BtnDown"] = 0
+
+    button_events = []
+    for button, button_type in BUTTONS_DICT.items():
+      button_events.extend(create_button_events(self.cruise_buttons[button], prev_buttons[button], {1: button_type}))
+
+    # SET engages at the current speed and cancels
+    prev_set_button = self.set_button
+    self.set_button = int(msg["BtnSet"])
+    if prev_set_button and not self.set_button:
+      button_type = ButtonType.cancel if self.enabled else ButtonType.decelCruise
+      button_events.extend(structs.CarState.ButtonEvent(pressed=pressed, type=button_type) for pressed in (True, False))
+
+    return button_events
 
   @staticmethod
   def get_can_parsers(CP):

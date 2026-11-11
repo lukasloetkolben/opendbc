@@ -11,6 +11,10 @@ class MgFlags(IntFlag):
   CANFD = 1
 
 
+class MgSafetyFlags(IntFlag):
+  LONG_CONTROL = 1
+
+
 @dataclass
 class MgCarDocs(CarDocs):
   package: str = "All"
@@ -62,7 +66,19 @@ class CarControllerParams:
   LKA_TORQUE_LIMIT = 200  # EPS torque limit while steering
   STEER_THRESHOLD = 10  # DriverTorque counts
 
+  ACCEL_MAX = 1.0   # m/s^2
+  ACCEL_MIN = -3.5  # m/s^2
   GAS_PRESSED_THRESHOLD = 5.0  # %, light pressure only reduces the one-pedal regen
+
+  # ACC_CMD requests drive torque with AccTorqueReq and braking with AccAccelReq
+  TORQUE_IDLE = 1696  # no drive torque
+  TORQUE_MAX = 1751
+  TORQUE_ZERO_ACCEL_BP = [35., 60., 82., 110.]  # km/h
+  TORQUE_ZERO_ACCEL_V = [1700., 1702., 1704., 1707.]  # AccTorqueReq holding the speed on a flat road
+  TORQUE_ACCEL_STEP = 0.028  # m/s^2 per AccTorqueReq count
+  TORQUE_ACCEL_MIN = -0.3  # m/s^2, reached without drive torque
+  BRAKE_ACCEL_ENTER = -0.4  # m/s^2
+  BRAKE_ACCEL_EXIT = -0.2  # m/s^2
 
   def __init__(self, CP):
     pass

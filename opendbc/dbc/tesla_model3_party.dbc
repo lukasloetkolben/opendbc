@@ -209,10 +209,10 @@ BO_ 545 VCFRONT_LVPowerState: 8 CH
  SG_ VCFRONT_vehiclePowerState : 5|2@1+ (1,0) [0|3] ""  park
  SG_ VCFRONT_LVPowerStateIndex M : 0|5@1+ (1,0) [0|1] ""  epas3s
 
-BO_ 485 VehicleStatus: 8 XXX
- SG_ VehicleStatusChecksum : 56|8@1+ (1,0) [0|255] ""  X
- SG_ VehicleStatusCounter : 53|2@1+ (1,0) [0|3] ""  X
- SG_ allDoorsClosed : 18|1@1+ (1,0) [0|1] ""  X
+BO_ 609 VehicleState: 3 XXX
+ SG_ VehicleStateChecksum : 0|8@1+ (1,0) [0|255] ""  X
+ SG_ VehicleStateCounter : 8|4@1+ (1,0) [0|15] ""  X
+ SG_ anyDoorOpen : 12|1@1+ (1,0) [0|1] ""  X
 
 BO_ 599 DI_speed: 8 PARTY
  SG_ DI_uiSpeedUnits : 32|1@1+ (1,0) [0|1] ""  das

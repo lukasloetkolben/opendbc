@@ -105,6 +105,37 @@ class VehicleModel:
 
     return (curv - self.roll_compensation(roll, u)) * self.sR * 1.0 / self.curvature_factor(u)
 
+  # calc_curvature / get_steer_from_curvature use the small-angle relation curvature ~ wheel angle. The bicycle
+  # model's nonlinear one is tan(wheel angle) ~ curvature: near full lock the linear map asks for ~7 % too much angle
+  # (2026 Model Y, 14:1: 410 instead of 379 deg). The nonlinear pair below is identical for small angles and is meant for
+  # absolute angle <-> curvature conversions. Limits on angle rates stay on the linear map, which panda safety mirrors.
+
+  def calc_curvature_nonlinear(self, sa: float, u: float, roll: float) -> float:
+    """calc_curvature with the tan wheel angle geometry, inverse of get_steer_from_curvature_nonlinear
+
+    Args:
+      sa: Steering wheel angle [rad]
+      u: Speed [m/s]
+      roll: Road Roll [rad]
+
+    Returns:
+      Curvature [1/m]
+    """
+    return float(self.curvature_factor(u) * np.tan(sa / self.sR)) + self.roll_compensation(roll, u)
+
+  def get_steer_from_curvature_nonlinear(self, curv: float, u: float, roll: float) -> float:
+    """get_steer_from_curvature with the tan wheel angle geometry, inverse of calc_curvature_nonlinear
+
+    Args:
+      curv: Desired curvature [1/m]
+      u: Speed [m/s]
+      roll: Road Roll [rad]
+
+    Returns:
+      Steering wheel angle [rad]
+    """
+    return float(np.arctan((curv - self.roll_compensation(roll, u)) / self.curvature_factor(u))) * self.sR
+
   def roll_compensation(self, roll: float, u: float) -> float:
     """Calculates the roll-compensation to curvature
 

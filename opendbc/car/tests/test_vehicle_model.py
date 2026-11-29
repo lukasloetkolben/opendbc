@@ -23,6 +23,25 @@ class TestVehicleModel(unittest.TestCase):
 
           self.assertAlmostEqual(sa, new_sa, places=10)
 
+  def test_round_trip_nonlinear(self):
+    for u in np.linspace(1, 30, num=10):
+      for roll in np.linspace(math.radians(-20), math.radians(20), num=11):
+        for sa in np.linspace(math.radians(-500), math.radians(500), num=21):
+          curv = self.VM.calc_curvature_nonlinear(sa, u, roll)
+          self.assertAlmostEqual(sa, self.VM.get_steer_from_curvature_nonlinear(curv, u, roll), places=10)
+
+  def test_nonlinear_matches_linear_for_small_angles(self):
+    for u in np.linspace(1, 30, num=10):
+      for sa in np.linspace(math.radians(-20), math.radians(20), num=11):
+        lin, nonlin = self.VM.calc_curvature(sa, u, 0.), self.VM.calc_curvature_nonlinear(sa, u, 0.)
+        self.assertLessEqual(abs(nonlin - lin), 1e-3 * abs(lin) + 1e-12)
+
+  def test_nonlinear_asks_less_near_lock(self):
+    # 2026 Model Y geometry (14:1): linear 410 deg of steering -> nonlinear ~379 deg for the same curvature
+    self.VM.update_params(1.0, 14.)
+    curv = self.VM.calc_curvature(math.radians(410), 1., 0.)
+    self.assertAlmostEqual(math.degrees(self.VM.get_steer_from_curvature_nonlinear(curv, 1., 0.)), 379.0, delta=1.0)
+
   def test_dyn_ss_sol_against_yaw_rate(self):
     """Verify that the yaw_rate helper function matches the results
     from the state space model."""

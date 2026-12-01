@@ -18,6 +18,10 @@ ButtonType = structs.CarState.ButtonEvent.Type
 MAX_SET_SPEED = 85 * CV.MPH_TO_MS
 MIN_SET_SPEED = 20 * CV.MPH_TO_MS
 
+# EPAS_EacStatus
+EAC_INHIBITED = 0
+EAC_FAULT = 4
+
 
 class CarStateExt:
   def __init__(self, CP: structs.CarParams, CP_SP: structs.CarParamsSP):
@@ -89,9 +93,24 @@ class CarStateExt:
       ret.leftBlindspot = cp_park.vl["BSM_BlindSpotIndicator_Fwd"]["BSM_BlindSpotIndicator_Left"] != 0
       ret.rightBlindspot = cp_park.vl["BSM_BlindSpotIndicator_Fwd"]["BSM_BlindSpotIndicator_Right"] != 0
 
+  def update_angle_control_upgrade(self, ret: structs.CarState, can_parsers: dict[StrEnum, CANParser]) -> None:
+    cp = can_parsers[Bus.pt]
+
+    eac_status = int(cp.vl["EPAS_AdasStatus"]["EPAS_EacStatus"])
+    ret.steerFaultPermanent = eac_status == EAC_FAULT
+    # the EPAS also reports error codes while it is not asked to steer, e.g. when the driver steers quickly.
+    # these clear on their own, it only cannot steer while inhibited
+    ret.steerFaultTemporary = eac_status == EAC_INHIBITED
+
+    # the EPAS releases angle control when the driver overrides
+    ret.steeringDisengage = cp.vl["EPAS_SystemStatus"]["EPAS_HandsOnLevel"] >= 3
+
   def update_ext(self, ret: structs.CarState, can_parsers: dict[StrEnum, CANParser]) -> None:
     if self.CP_SP.flags & RivianFlagsSP.LONGITUDINAL_HARNESS_UPGRADE:
       self.update_longitudinal_upgrade(ret, can_parsers)
+
+    if self.CP_SP.flags & RivianFlagsSP.ANGLE_CONTROL_UPGRADE:
+      self.update_angle_control_upgrade(ret, can_parsers)
 
   @staticmethod
   def get_parser(CP, CP_SP) -> dict[StrEnum, CANParser]:

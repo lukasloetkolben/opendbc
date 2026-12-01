@@ -425,6 +425,8 @@ typedef struct {
   bool hyundai_non_scc;
   bool hyundai_ccnc;
 
+  bool rivian_angle_control;
+
   bool subaru_stop_and_go;
 
   bool tesla_fsd_14;

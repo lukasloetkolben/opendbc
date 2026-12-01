@@ -4,7 +4,7 @@ from opendbc.car.rivian.carcontroller import CarController
 from opendbc.car.rivian.carstate import CarState
 from opendbc.car.rivian.radar_interface import RadarInterface
 from opendbc.car.rivian.values import RivianFlags, RivianSafetyFlags
-from opendbc.sunnypilot.car.rivian.values import RivianFlagsSP
+from opendbc.sunnypilot.car.rivian.values import RivianFlagsSP, RivianSafetyFlagsSP
 
 
 class CarInterface(CarInterfaceBase):
@@ -51,5 +51,14 @@ class CarInterface(CarInterfaceBase):
     if alpha_long and stock_cp.alphaLongitudinalAvailable:
       stock_cp.openpilotLongitudinalControl = True
       stock_cp.safetyConfigs[0].safetyParam |= RivianSafetyFlags.LONG_CONTROL.value
+
+    # the angle control upgrade announces itself on the ADAS bus, without it the EPAS only accepts torque
+    if 0x1310 in fingerprint[1]:
+      ret.flags |= RivianFlagsSP.ANGLE_CONTROL_UPGRADE.value
+      ret.safetyParam |= RivianSafetyFlagsSP.ANGLE_CONTROL
+      stock_cp.steerControlType = structs.CarParams.SteerControlType.angle
+      stock_cp.lateralTuning.init('pid')  # drop the torque tune
+      stock_cp.steerActuatorDelay = 0.1
+      stock_cp.steerAtStandstill = True
 
     return ret

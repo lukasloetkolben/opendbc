@@ -9,3 +9,8 @@ from enum import IntFlag
 
 class RivianFlagsSP(IntFlag):
   LONGITUDINAL_HARNESS_UPGRADE = 1
+  ANGLE_CONTROL_UPGRADE = 2
+
+
+class RivianSafetyFlagsSP:
+  ANGLE_CONTROL = 1

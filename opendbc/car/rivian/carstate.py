@@ -116,10 +116,15 @@ class CarState(CarStateBase):
 
   @staticmethod
   def get_can_parsers(CP):
+    # 192 = safety-rejected TX echo of bus 0. Only the frames the panda blocked show up there (a burst at startup, one
+    # when the driver brakes), so their counter never runs in order: checking it marks the whole car's CAN invalid and
+    # disengages with canError, and drops the very frames the carcontroller resends.
+    loopback = CANParser(DBC[CP.carFingerprint][Bus.pt], [("ACM_longitudinalRequest", float('nan'))], 192)
+    for state in loopback.message_states.values():
+      state.ignore_counter = True
     return {
       Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], [], 0),
       Bus.adas: CANParser(DBC[CP.carFingerprint][Bus.pt], [], 1),
       Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], [], 2),
-      # 192 = safety-rejected TX echo of bus 0
-      Bus.loopback: CANParser(DBC[CP.carFingerprint][Bus.pt], [("ACM_longitudinalRequest", float('nan'))], 192),
+      Bus.loopback: loopback,
     }

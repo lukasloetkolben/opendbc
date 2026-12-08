@@ -59,11 +59,30 @@ class CAR(Platforms):
                     car_parts=CarParts.common([CarHarness.rivian_a])),
       # RivianCarDocs("Rivian R1T 2025", car_parts=CarParts.common([CarHarness.rivian_b])),
     ],
-    CarSpecs(wheelbase=3.08, steerRatio=15.2),
+    # R1T, the R1S is 3.08 m (set_model_line_specs). steerRatio: a 2022 R1T learned 15.7, its turns at 7-25 km/h give 15.8-16.0
+    CarSpecs(wheelbase=3.45, steerRatio=15.8),
     wmis={WMI.RIVIAN_TRUCK, WMI.RIVIAN_MPV},
     lines={ModelLine.R1T, ModelLine.R1S},
     years={ModelYear.N_2022, ModelYear.P_2023, ModelYear.R_2024, ModelYear.S_2025},
   )
+
+
+R1S_WHEELBASE = 3.08
+
+
+def set_r1s_specs(CP) -> None:
+  from opendbc.car import scale_rot_inertia_per_mass, scale_tire_stiffness_per_mass
+  CP.centerToFront *= R1S_WHEELBASE / CP.wheelbase
+  CP.wheelbase = R1S_WHEELBASE
+  CP.rotationalInertiaPerMass = scale_rot_inertia_per_mass(CP.wheelbase)
+  CP.tireStiffnessFrontPerMass, CP.tireStiffnessRearPerMass = scale_tire_stiffness_per_mass(CP.wheelbase, CP.centerToFront,
+                                                                                            CP.tireStiffnessFactor)
+
+
+def set_model_line_specs(CP) -> None:
+  # the R1T and R1S share one platform, the VIN model line (4th character) tells them apart (as evpilotgo/openpilot dev)
+  if CP.carVin[3:4] == ModelLine.R1S and CP.wheelbase > R1S_WHEELBASE:
+    set_r1s_specs(CP)
 
 
 def match_fw_to_car_fuzzy(live_fw_versions, vin, offline_fw_versions) -> set[str]:

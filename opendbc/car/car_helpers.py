@@ -159,6 +159,9 @@ def get_car(can_recv: CanRecvCallable, can_send: CanSendCallable, set_obd_multip
   CarInterface = interfaces[candidate]
   CP: CarParams = CarInterface.get_params(candidate, fingerprints, car_fw, alpha_long_allowed, is_release, docs=False)
   CP.carVin = vin
+  if CP.brand == "rivian":   # R1S or R1T from the VIN, before the interface builds its vehicle models
+    from opendbc.car.rivian.values import set_model_line_specs
+    set_model_line_specs(CP)
   CP.carFw = car_fw
   CP.fingerprintSource = source
   CP.fuzzyFingerprint = not exact_match

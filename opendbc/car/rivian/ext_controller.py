@@ -78,8 +78,14 @@ def apply_steer_angle_limits_vm(apply_angle: float, apply_angle_last: float, v_e
 
 
 def get_safety_CP():
+  # the panda (safety/modes/rivian.h) limits angles with the R1S's vehicle model for both cars: the shorter wheelbase
+  # turns tighter per degree, so its limits are the stricter ones
   from opendbc.car.rivian.interface import CarInterface
-  return CarInterface.get_non_essential_params("RIVIAN_R1")
+  from opendbc.car.rivian.values import set_r1s_specs
+  CP = CarInterface.get_non_essential_params("RIVIAN_R1")
+  CP.steerRatio = 15.2   # rivian.h
+  set_r1s_specs(CP)
+  return CP
 
 
 class ExternalController:

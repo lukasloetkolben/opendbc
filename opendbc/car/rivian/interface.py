@@ -36,6 +36,12 @@ class CarInterface(CarInterfaceBase):
 
     # TODO is GEN2 the same?
     ret.alphaLongitudinalAvailable = docs or not (ret.flags & RivianFlags.GEN2)
+
+    # longitudinal harness upgrade (as sunnypilot rx-master): WheelButtons_Fwd on bus 1, with the radar
+    if 0x131a in fingerprint[1]:
+      ret.flags |= RivianFlags.LONGITUDINAL_HARNESS_UPGRADE.value
+      ret.radarUnavailable = False
+      ret.alphaLongitudinalAvailable = True
     if alpha_long and ret.alphaLongitudinalAvailable:
       ret.openpilotLongitudinalControl = True
       ret.safetyConfigs[0].safetyParam |= RivianSafetyFlags.LONG_CONTROL.value

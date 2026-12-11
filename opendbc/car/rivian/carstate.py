@@ -1,4 +1,5 @@
 import copy
+import math
 from opendbc.can import CANParser
 from opendbc.car import Bus, structs
 from opendbc.car.interfaces import CarStateBase, V_CRUISE_MAX
@@ -6,6 +7,12 @@ from opendbc.car.rivian.values import DBC, GEAR_MAP, RivianFlags
 from opendbc.car.common.conversions import Conversions as CV
 
 GearShifter = structs.CarState.GearShifter
+ButtonType = structs.CarState.ButtonEvent.Type
+
+# set speed range with the longitudinal harness upgrade (as sunnypilot rx-master)
+MAX_SET_SPEED = 85 * CV.MPH_TO_MS
+MIN_SET_SPEED = 20 * CV.MPH_TO_MS
+LONG_PRESS_FRAMES = 66  # 0.66 s at 100 Hz
 
 
 class CarState(CarStateBase):
@@ -21,6 +28,14 @@ class CarState(CarStateBase):
     self.eac_error_code = 0
     self.long_cmd_rejected_counter = 0
     self.long_cmd_rejected_updated = False
+
+    # longitudinal harness upgrade: set speed from the right wheel buttons
+    self.set_speed = 10.
+    self.increase_button = False
+    self.decrease_button = False
+    self.increase_counter = 0
+    self.decrease_counter = 0
+    self.distance_button = 0
 
   def update(self, can_parsers) -> structs.CarState:
     cp = can_parsers[Bus.pt]
@@ -112,7 +127,62 @@ class CarState(CarStateBase):
     if self.long_cmd_rejected_updated:
       self.long_cmd_rejected_counter = int(rejected[-1])
 
+    if self.CP.flags & RivianFlags.LONGITUDINAL_HARNESS_UPGRADE:
+      self.update_harness_upgrade(ret, can_parsers)
+
     return ret
+
+  def update_harness_upgrade(self, ret: structs.CarState, can_parsers) -> None:
+    # park assist CAN forwarded by the longitudinal harness upgrade (port of sunnypilot rx-master carstate_ext)
+    cp_park = can_parsers[Bus.alt]
+
+    ret.leftBlindspot = cp_park.vl["BSM_BlindSpotIndicator_Fwd"]["BSM_BlindSpotIndicator_Left"] != 0
+    ret.rightBlindspot = cp_park.vl["BSM_BlindSpotIndicator_Fwd"]["BSM_BlindSpotIndicator_Right"] != 0
+
+    if not self.CP.openpilotLongitudinalControl:
+      return
+
+    # right scroll wheel: following distance (personality), one event per detent
+    right_scroll = cp_park.vl["WheelButtons_Fwd"]["RightButton_Scroll"]
+    if right_scroll != 255:
+      if self.distance_button != right_scroll:
+        ret.buttonEvents = [structs.CarState.ButtonEvent(pressed=False, type=ButtonType.gapAdjustCruise)]
+      self.distance_button = right_scroll
+
+    # right button left / right click: set speed -/+ 1, held: to the next 10 km/h (5 mph) step every 0.66 s
+    prev_increase_button, prev_decrease_button = self.increase_button, self.decrease_button
+    self.increase_button = cp_park.vl["WheelButtons_Fwd"]["RightButton_RightClick"] == 2
+    self.decrease_button = cp_park.vl["WheelButtons_Fwd"]["RightButton_LeftClick"] == 2
+    self.increase_counter = self.increase_counter + 1 if self.increase_button else 0
+    self.decrease_counter = self.decrease_counter + 1 if self.decrease_button else 0
+
+    metric = can_parsers[Bus.adas].vl["Cluster"]["Cluster_Unit"] == 0
+    conversion = CV.KPH_TO_MS if metric else CV.MPH_TO_MS
+    long_press_step = 10.0 if metric else 5.0
+    set_speed_converted = self.set_speed / conversion
+
+    if self.increase_button:
+      if self.increase_counter % LONG_PRESS_FRAMES == 0:
+        self.set_speed = math.ceil((set_speed_converted + 1) / long_press_step) * long_press_step * conversion
+      elif not prev_increase_button:
+        self.set_speed += conversion
+
+    if self.decrease_button:
+      if self.decrease_counter % LONG_PRESS_FRAMES == 0:
+        self.set_speed = math.floor((set_speed_converted - 1) / long_press_step) * long_press_step * conversion
+      elif not prev_decrease_button:
+        self.set_speed -= conversion
+
+    if not ret.cruiseState.enabled:
+      self.set_speed = ret.vEgoCluster
+
+    # VDM_UserAdasRequest: 0=IDLE, 1=UP_1, 2=UP_2, 3=DOWN_1, 4=DOWN_2. Like the stock ACC, stalk down sets the
+    # current speed but never lowers the set speed
+    if int(can_parsers[Bus.pt].vl["VDM_AdasSts"]["VDM_UserAdasRequest"]) in (3, 4):
+      self.set_speed = max(self.set_speed, ret.vEgoCluster)
+
+    self.set_speed = max(MIN_SET_SPEED, min(self.set_speed, MAX_SET_SPEED))
+    ret.cruiseState.speed = self.set_speed
 
   @staticmethod
   def get_can_parsers(CP):
@@ -127,4 +197,5 @@ class CarState(CarStateBase):
       Bus.adas: CANParser(DBC[CP.carFingerprint][Bus.pt], [], 1),
       Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], [], 2),
       Bus.loopback: loopback,
+      **({Bus.alt: CANParser(DBC[CP.carFingerprint][Bus.alt], [], 1)} if CP.flags & RivianFlags.LONGITUDINAL_HARNESS_UPGRADE else {}),
     }
